@@ -1,18 +1,18 @@
-# Stage 1: Build React Frontend
-FROM node:22-alpine AS frontend-builder
+# Stage 1: Build React Frontend (native build platform)
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
 WORKDIR /app
 COPY shared ./shared
 COPY frontend/package*.json ./frontend/
-RUN npm --prefix frontend install
+RUN npm --prefix frontend install --no-audit --no-fund
 COPY frontend ./frontend
 RUN npm --prefix frontend run build
 
-# Stage 2: Build TypeScript Backend
-FROM node:22-alpine AS backend-builder
+# Stage 2: Build TypeScript Backend (native build platform)
+FROM --platform=$BUILDPLATFORM node:22-alpine AS backend-builder
 WORKDIR /app
 COPY shared ./shared
 COPY backend/package*.json ./backend/
-RUN npm --prefix backend install
+RUN npm --prefix backend install --no-audit --no-fund
 COPY backend ./backend
 RUN npm --prefix backend run build
 
@@ -26,7 +26,7 @@ ENV HOST_CONFIGS_DIR=/host-configs
 
 COPY shared ./shared
 COPY backend/package*.json ./backend/
-RUN npm --prefix backend install --omit=dev
+RUN npm --prefix backend install --omit=dev --no-audit --no-fund --ignore-scripts
 COPY --from=backend-builder /app/backend/dist ./backend/dist
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
