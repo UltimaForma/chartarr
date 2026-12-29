@@ -1,0 +1,37 @@
+services:
+  chartarr:
+    build: .
+    image: chartarr:latest
+    container_name: chartarr
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - TZ=Europe/Amsterdam
+      - CHARTARR_PORT=8787
+      # Interne URL waarmee Sonarr/Radarr/Seerr/Tautulli webhooks naar Chartarr sturen:
+      - CHARTARR_BASE_URL=http://chartarr:8787
+      # Pad binnen de container waar je TrueNAS app-configs (read-only) gemount staan:
+      - HOST_CONFIGS_DIR=/host-configs
+      # 'auto' schakelt automatisch naar Live zodra containers worden gevonden:
+      - CHARTARR_DEMO_MODE=auto
+      # Optioneel: directe AI Error Doctor koppeling (of stel in via de UI → Setup → AI Doctor)
+      # - CHARTARR_AI_PROVIDER=ollama        # ollama | gemini | openai | anthropic
+      # - CHARTARR_AI_BASE_URL=http://ollama:11434
+      # - CHARTARR_AI_MODEL=llama3.2
+      # - CHARTARR_AI_API_KEY=
+    volumes:
+      # Opslag voor SQLite database (traces, events, AI-instellingen & services)
+      - ./data:/app/data
+      # Read-only Docker socket voor automatische container-herkenning + Cleanuparr/Episeerr/Profilarr logs
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # OPTIONEEL (aanbevolen!): Mount je TrueNAS apps/configs map read-only zodat API-keys automatisch worden uitgelezen.
+      # Pas het linkerpad aan naar jouw TrueNAS dataset (bijv. /mnt/tank/apps):
+      # - /mnt/pool/apps:/host-configs:ro
+    # Koppel Chartarr aan hetzelfde Docker-netwerk als je *arr stack zodat http://sonarr:8989 e.d. direct werken!
+    # networks:
+    #   - media_net
+
+# networks:
+#   media_net:
+#     external: true
