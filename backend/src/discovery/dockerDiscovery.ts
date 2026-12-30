@@ -122,7 +122,14 @@ export async function runAutoDiscovery(db: AppDatabase, applyResults = true): Pr
       };
       if (containerName) updates.containerName = containerName;
       if (containerId) updates.containerId = containerId;
-      if (suggestedUrl && (!existingCfg.url || existingCfg.url === `http://${def.id}:${def.defaultPort}` || envUrl)) {
+      if (
+        suggestedUrl &&
+        (!existingCfg.url ||
+          existingCfg.url === `http://${def.id}:${def.defaultPort}` ||
+          existingCfg.autoDiscovered ||
+          (def.id === 'seerr' && existingCfg.url.includes('episeerr')) ||
+          envUrl)
+      ) {
         updates.url = suggestedUrl;
       }
       if (foundApiKey && (!existingCfg.apiKey || existingCfg.apiKeySource !== 'manual')) {

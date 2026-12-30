@@ -49,6 +49,29 @@ async function main(): Promise<void> {
   await app.register(cors, { origin: true });
   await app.register(fastifyWebsocket);
 
+  // Accept empty JSON bodies & form/text webhook payloads gracefully (used by *arr / Tautulli test pings)
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const str = String(body || '').trim();
+    if (!str) return done(null, {});
+    try {
+      done(null, JSON.parse(str));
+    } catch {
+      done(null, { raw: str });
+    }
+  });
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => {
+    const params = new URLSearchParams(String(body || ''));
+    done(null, Object.fromEntries(params.entries()));
+  });
+  app.addContentTypeParser('text/plain', { parseAs: 'string' }, (_req, body, done) => {
+    const str = String(body || '').trim();
+    try {
+      done(null, JSON.parse(str));
+    } catch {
+      done(null, { message: str });
+    }
+  });
+
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);
     socket.send(JSON.stringify({ type: 'snapshot', payload: manager.getSnapshot() } satisfies WsMessage));

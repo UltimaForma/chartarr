@@ -4,13 +4,38 @@ import { AppDatabase } from '../db.js';
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(10000),
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`HTTP ${res.status}: ${body.slice(0, 160)}`);
+    let cleanMsg = body.slice(0, 220);
+    try {
+      const parsed = JSON.parse(body) as Array<{ errorMessage?: string; propertyName?: string }> | { message?: string };
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        cleanMsg = parsed.map((e) => `${e.propertyName ? `${e.propertyName}: ` : ''}${e.errorMessage || ''}`).join('; ');
+      } else if (!Array.isArray(parsed) && parsed?.message) {
+        cleanMsg = parsed.message;
+      }
+    } catch {
+      // Strip HTML tags if a proxy or error page returned HTML
+      if (body.includes('<')) {
+        cleanMsg = body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+      }
+    }
+    throw new Error(`HTTP ${res.status}: ${cleanMsg}`);
   }
   return (await res.json()) as T;
+}
+
+interface ArrNotificationSchema {
+  id?: number;
+  name?: string;
+  implementation?: string;
+  implementationName?: string;
+  configContract?: string;
+  fields?: Array<{ name: string; value?: unknown; [k: string]: unknown }>;
+  tags?: number[];
+  [key: string]: unknown;
 }
 
 async function registerArrWebhook(
@@ -20,20 +45,19 @@ async function registerArrWebhook(
   webhookUrl: string
 ): Promise<WebhookRegistrationResult> {
   const apiVer = serviceId === 'sonarr' || serviceId === 'radarr' ? 'v3' : 'v1';
-  const endpoint = `${baseUrl.replace(/\/+$/, '')}/api/${apiVer}/notification`;
+  const base = baseUrl.replace(/\/+$/, '');
+  const endpoint = `${base}/api/${apiVer}/notification`;
   const headers = {
     'X-Api-Key': apiKey,
     'Content-Type': 'application/json',
+    Accept: 'application/json',
   };
 
-  const existing = await fetchJson<Array<{ id: number; name: string; fields?: Array<{ name: string; value: unknown }> }>>(
-    endpoint,
-    { headers }
-  );
+  const existing = await fetchJson<ArrNotificationSchema[]>(endpoint, { headers });
 
   const already = existing.find(
     (n) =>
-      n.name.toLowerCase() === 'chartarr' ||
+      (n.name || '').toLowerCase() === 'chartarr' ||
       n.fields?.some((f) => f.name === 'url' && String(f.value) === webhookUrl)
   );
 
@@ -45,57 +69,61 @@ async function registerArrWebhook(
     };
   }
 
-  const payload: Record<string, unknown> = {
-    name: 'Chartarr',
-    implementation: 'Webhook',
-    configContract: 'WebhookSettings',
-    fields: [
-      { name: 'url', value: webhookUrl },
-      { name: 'method', value: 1 }, // POST
-    ],
-    tags: [],
+  // Fetch the official Webhook schema directly from this exact *arr version!
+  const schemas = await fetchJson<ArrNotificationSchema[]>(`${endpoint}/schema`, { headers });
+  const webhookTemplate = schemas.find(
+    (s) => (s.implementation || '').toLowerCase() === 'webhook'
+  );
+
+  if (!webhookTemplate) {
+    throw new Error('Webhook schema niet gevonden in deze *arr versie.');
+  }
+
+  const desiredFlags: Record<string, boolean> = {
     onGrab: true,
+    onDownload: true,
+    onUpgrade: true,
+    onImportComplete: true,
+    onReleaseImport: true,
+    onMovieAdded: true,
+    onMovieDelete: true,
+    onMovieFileDelete: true,
+    onSeriesAdd: true,
+    onSeriesDelete: true,
+    onEpisodeFileDelete: true,
     onHealthIssue: true,
     onHealthRestored: true,
+    onManualInteractionRequired: true,
+    onDownloadFailure: true,
+    onImportFailure: true,
+    onRename: false,
     onApplicationUpdate: false,
+    onMovieFileDeleteForUpgrade: false,
+    onEpisodeFileDeleteForUpgrade: false,
+    includeHealthWarnings: true,
   };
 
-  if (serviceId === 'sonarr') {
-    Object.assign(payload, {
-      onDownload: true,
-      onUpgrade: true,
-      onImportComplete: true,
-      onRename: false,
-      onSeriesAdd: true,
-      onSeriesDelete: true,
-      onEpisodeFileDelete: true,
-      onEpisodeFileDeleteForUpgrade: false,
-      onManualInteractionRequired: true,
-    });
-  } else if (serviceId === 'radarr') {
-    Object.assign(payload, {
-      onDownload: true,
-      onUpgrade: true,
-      onMovieAdded: true,
-      onMovieDelete: true,
-      onMovieFileDelete: true,
-      onMovieFileDeleteForUpgrade: false,
-      onManualInteractionRequired: true,
-    });
-  } else if (serviceId === 'lidarr') {
-    Object.assign(payload, {
-      onReleaseImport: true,
-      onUpgrade: true,
-      onDownloadFailure: true,
-      onImportFailure: true,
-      onTrackRetag: false,
-    });
-  } else if (serviceId === 'prowlarr') {
-    Object.assign(payload, {
-      onGrab: true,
-      onHealthIssue: true,
-      onHealthRestored: true,
-    });
+  const payload: ArrNotificationSchema = {
+    ...webhookTemplate,
+    name: 'Chartarr',
+    tags: [],
+    fields: (webhookTemplate.fields || []).map((field) => {
+      if (field.name === 'url') return { ...field, value: webhookUrl };
+      if (field.name === 'method') return { ...field, value: 1 }; // POST
+      return field;
+    }),
+  };
+
+  // Only enable event flags that this exact *arr version declares in its schema!
+  for (const [flag, desiredValue] of Object.entries(desiredFlags)) {
+    const supportKey = `supports${flag.charAt(0).toUpperCase()}${flag.slice(1)}`;
+    if (flag in payload) {
+      if (!(supportKey in payload) || payload[supportKey] === true) {
+        payload[flag] = desiredValue;
+      } else {
+        payload[flag] = false;
+      }
+    }
   }
 
   await fetchJson(endpoint, {
@@ -120,6 +148,7 @@ async function registerSeerrWebhook(
   const headers = {
     'X-Api-Key': apiKey,
     'Content-Type': 'application/json',
+    Accept: 'application/json',
   };
 
   const current = await fetchJson<{
@@ -136,7 +165,6 @@ async function registerSeerrWebhook(
     };
   }
 
-  // Only overwrite if webhook is not already pointing to another custom tool
   if (current.enabled && current.options?.webhookUrl && current.options.webhookUrl !== webhookUrl) {
     return {
       serviceId: 'seerr',
@@ -167,7 +195,7 @@ async function registerSeerrWebhook(
     headers,
     body: JSON.stringify({
       enabled: true,
-      types: 4095, // All request/media/issue notifications
+      types: 4095,
       options: {
         webhookUrl,
         authHeader: '',
@@ -202,7 +230,6 @@ async function registerTautulliWebhook(
     };
   }
 
-  // Agent ID 25 = Webhook in Tautulli
   const addRes = await fetchJson<{ response?: { data?: { notifier_id?: number } } }>(
     `${api}?apikey=${encodeURIComponent(apiKey)}&cmd=add_notifier_config&agent_id=25`
   );
