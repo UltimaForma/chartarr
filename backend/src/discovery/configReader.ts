@@ -52,11 +52,14 @@ function findCandidateDirs(hostConfigsDir: string, serviceId: ServiceId, contain
     ...aliases[serviceId],
   ]);
 
+  const isExcludedDir = (dirName: string) =>
+    serviceId === 'seerr' && dirName.toLowerCase().includes('episeerr');
+
   // Direct subdirs & nested subdirs (max depth 2, e.g. /host-configs/sonarr/config or /host-configs/arr/sonarr)
   try {
     const entries = fs.readdirSync(hostConfigsDir, { withFileTypes: true });
     for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
+      if (!entry.isDirectory() || isExcludedDir(entry.name)) continue;
       const lower = entry.name.toLowerCase();
       const fullPath = path.join(hostConfigsDir, entry.name);
       if ([...namesToTry].some((n) => lower === n.toLowerCase() || lower.includes(n.toLowerCase()))) {
@@ -68,7 +71,7 @@ function findCandidateDirs(hostConfigsDir: string, serviceId: ServiceId, contain
         try {
           const subEntries = fs.readdirSync(fullPath, { withFileTypes: true });
           for (const sub of subEntries) {
-            if (!sub.isDirectory()) continue;
+            if (!sub.isDirectory() || isExcludedDir(sub.name)) continue;
             const subLower = sub.name.toLowerCase();
             if ([...namesToTry].some((n) => subLower === n.toLowerCase() || subLower.includes(n.toLowerCase()))) {
               const subFull = path.join(fullPath, sub.name);

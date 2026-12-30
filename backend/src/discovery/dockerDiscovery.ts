@@ -47,15 +47,24 @@ export async function runAutoDiscovery(db: AppDatabase, applyResults = true): Pr
   const items: DiscoveryResultItem[] = [];
 
   for (const def of SERVICE_DEFINITIONS) {
-    // 1. Match running Docker container
-    const matched = containers.find((c) => {
-      const image = (c.Image || '').toLowerCase();
-      const names = (c.Names || []).map((n) => n.replace(/^\//, '').toLowerCase());
-      return def.dockerImagePatterns.some(
-        (pattern) =>
-          image.includes(pattern) || names.some((name) => name === pattern || name.includes(pattern))
-      );
-    });
+    const isExcluded = (nameOrImage: string) =>
+      def.id === 'seerr' && nameOrImage.includes('episeerr');
+
+    // 1. Match running Docker container (prefer exact container name match before substring/image match!)
+    const matched =
+      containers.find((c) => {
+        const names = (c.Names || []).map((n) => n.replace(/^\//, '').toLowerCase());
+        return names.some((name) => !isExcluded(name) && def.dockerImagePatterns.includes(name));
+      }) ||
+      containers.find((c) => {
+        const image = (c.Image || '').toLowerCase();
+        const names = (c.Names || []).map((n) => n.replace(/^\//, '').toLowerCase());
+        if (isExcluded(image) || names.some((n) => isExcluded(n))) return false;
+        return def.dockerImagePatterns.some(
+          (pattern) =>
+            image.includes(pattern) || names.some((name) => name === pattern || name.includes(pattern))
+        );
+      });
 
     const containerName = matched?.Names?.[0]?.replace(/^\//, '');
     const containerId = matched?.Id;
