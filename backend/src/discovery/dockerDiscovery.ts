@@ -85,10 +85,10 @@ export async function runAutoDiscovery(db: AppDatabase, applyResults = true): Pr
     // 2. Read API key & port from mounted config files (read-only)
     const diskCfg = readServiceConfigFromDisk(def.id, hostConfigsDir, containerName, mappedConfigDirs);
 
-    // 3. Check environment variable overrides (e.g. ARRFLOW_URL_SONARR, ARRFLOW_KEY_SONARR)
+    // 3. Check environment variable overrides (e.g. CHARTARR_URL_SONARR, CHARTARR_KEY_SONARR)
     const envPrefix = def.id.toUpperCase();
-    const envUrl = process.env[`ARRFLOW_URL_${envPrefix}`];
-    const envKey = process.env[`ARRFLOW_KEY_${envPrefix}`];
+    const envUrl = process.env[`CHARTARR_URL_${envPrefix}`] || process.env[`ARRFLOW_URL_${envPrefix}`];
+    const envKey = process.env[`CHARTARR_KEY_${envPrefix}`] || process.env[`ARRFLOW_KEY_${envPrefix}`];
 
     const resolvedPort = diskCfg.port || def.defaultPort;
     const urlBase = diskCfg.urlBase ? `/${diskCfg.urlBase.replace(/^\/+|\/+$/g, '')}` : '';

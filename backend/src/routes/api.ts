@@ -161,11 +161,31 @@ export function registerApiRoutes(
 
       const res = await fetch(testUrl, { headers, signal: AbortSignal.timeout(6000) });
       const latencyMs = Date.now() - start;
+      const isGenericWeb = id === 'profilarr' || id === 'episeerr' || id === 'cleanuparr';
+
       if (res.status === 401 || res.status === 403) {
+        if (isGenericWeb) {
+          return { ok: true, latencyMs, message: `Online (${latencyMs} ms)!` };
+        }
         return {
           ok: false,
           latencyMs,
           message: `Reachable (${res.status}), but API key or login is invalid/required.`,
+        };
+      }
+      if (!isGenericWeb && !res.ok) {
+        const raw = await res.text().catch(() => '');
+        const clean = raw
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+          .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 180);
+        return {
+          ok: false,
+          latencyMs,
+          message: `HTTP ${res.status}${clean ? `: ${clean}` : ''} (${testUrl})`,
         };
       }
       if (res.status >= 500) {

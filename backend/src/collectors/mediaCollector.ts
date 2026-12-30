@@ -353,7 +353,7 @@ export class MediaServicesCollector {
         severity: 'error',
         title: `${serviceId} niet bereikbaar`,
         explanation: `Geen reactie van ${url} (${msg}).`,
-        suggestedFix: `Controleer of ${serviceId} draait in Dockge en op hetzelfde Docker-netwerk zit als ArrFlow.`,
+        suggestedFix: `Controleer of ${serviceId} draait in Dockge en op hetzelfde Docker-netwerk zit als Chartarr.`,
         rawMessage: msg,
         detectedAt: new Date().toISOString(),
         active: true,

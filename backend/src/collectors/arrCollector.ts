@@ -49,12 +49,24 @@ export class ArrCollector {
 
   private async fetchApi<T>(cfg: ServiceConfig, endpoint: string): Promise<T> {
     const base = cfg.url.replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/${this.apiVer}${endpoint}`, {
-      headers: { 'X-Api-Key': cfg.apiKey || '' },
+    const fullUrl = `${base}/api/${this.apiVer}${endpoint}`;
+    const res = await fetch(fullUrl, {
+      headers: {
+        'X-Api-Key': cfg.apiKey || '',
+        Accept: 'application/json',
+      },
       signal: AbortSignal.timeout(7000),
     });
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+      const rawBody = await res.text().catch(() => '');
+      const cleanBody = rawBody
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 220);
+      throw new Error(`HTTP ${res.status}${cleanBody ? `: ${cleanBody}` : ''} (${fullUrl})`);
     }
     return (await res.json()) as T;
   }
@@ -213,6 +225,7 @@ export class ArrCollector {
       this.diagnostics.syncPrefix(`conn:${this.serviceId}:`, []);
     } catch (err) {
       const msg = (err as Error).message;
+      const isHostBlock = /invalid host|allowed\s*hosts|bad request/i.test(msg);
       this.diagnostics.syncPrefix(`conn:${this.serviceId}:`, [
         {
           id: `conn:${this.serviceId}:offline`,
@@ -220,8 +233,12 @@ export class ArrCollector {
           category: 'connection_error',
           severity: 'error',
           title: `${this.serviceId} niet bereikbaar`,
-          explanation: `ArrFlow kan geen verbinding maken met ${cfg.url} (${msg}).`,
-          suggestedFix: `Controleer of de container draait in Dockge, in hetzelfde Docker-netwerk zit en de juiste poort/API-key heeft.`,
+          explanation: isHostBlock
+            ? `Chartarr kreeg een HTTP 400 van ${cfg.url}. Waarschijnlijk blokkeert ${this.serviceId} de interne Docker-hostnaam (${this.serviceId}) of verwacht hij een andere URL/AllowedHosts.`
+            : `Chartarr kan geen verbinding maken met ${cfg.url} (${msg}).`,
+          suggestedFix: isHostBlock
+            ? `Open ${this.serviceId} → Settings → General → Security (of config.xml) en controleer AllowedHosts / UrlBase, of vul in Chartarr Setup het TrueNAS IP-adres (http://<truenas-ip>:${this.serviceId === 'sonarr' ? 8989 : this.serviceId === 'radarr' ? 7878 : 8686}) in.`
+            : `Controleer of de container draait in Dockge, in hetzelfde Docker-netwerk zit en de juiste poort/API-key heeft.`,
           rawMessage: msg,
           detectedAt: new Date().toISOString(),
           active: true,
@@ -231,7 +248,7 @@ export class ArrCollector {
       this.onRuntime(this.serviceId, {
         status: 'offline',
         badgeText: 'Offline',
-        subText: msg.slice(0, 28),
+        subText: msg.slice(0, 34),
         lastChecked: new Date().toISOString(),
         errorCount: counts.errors,
         warningCount: counts.warnings,
